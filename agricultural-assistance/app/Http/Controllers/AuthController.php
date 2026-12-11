@@ -6,8 +6,10 @@
     use App\Models\IdentityVerification;
     use App\Models\User;
     use App\Services\ActivityLogger;
+    use App\Services\IdentityNumberService;
     use App\Services\IdentityVerificationAttemptService;
     use Illuminate\Auth\Events\Registered;
+    use Illuminate\Database\QueryException;
     use Illuminate\Http\Request;
     use Illuminate\Support\Facades\Auth;
     use Illuminate\Support\Facades\DB;
@@ -28,16 +30,19 @@
 
         public function register(
             Request $request,
-            ActivityLogger $activityLogger
+            ActivityLogger $activityLogger,
+            IdentityNumberService $identityNumberService
         ) {
             $rsbsaNumber = trim((string) $request->input('rsbsa_number', ''));
             $barangay = trim((string) $request->input('barangay', ''));
             $phone = trim((string) $request->input('phone', ''));
+            $idNumber = trim((string) $request->input('id_number', ''));
 
             $request->merge([
                 'rsbsa_number' => $rsbsaNumber !== '' ? $rsbsaNumber : null,
                 'barangay' => $barangay !== '' ? $barangay : null,
                 'phone' => $phone !== '' ? $phone : null,
+                'id_number' => $idNumber,
             ]);
 
             $validated = $request->validate([
@@ -47,6 +52,7 @@
                     'size:64',
                 ],
                 'confirm_ocr_information' => ['required', 'accepted'],
+                'id_number' => ['required', 'string', 'max:100'],
                 'first_name' => ['required', 'string', 'max:100'],
                 'middle_name' => ['nullable', 'string', 'max:100'],
                 'last_name' => ['required', 'string', 'max:100'],
@@ -75,73 +81,135 @@
                 $validated['registration_token']
             );
 
-            $user = DB::transaction(function () use (
-                $validated,
+            $idType = IdentityVerification::where(
+                'registration_token_hash',
                 $registrationTokenHash
-            ) {
-                $verification = IdentityVerification::where(
-                    'registration_token_hash',
-                    $registrationTokenHash
-                )
-                    ->lockForUpdate()
-                    ->first();
+            )->value('id_type');
 
+            if (!is_string($idType)) {
+                throw ValidationException::withMessages([
+                    'registration_token' => 'Identity verification is invalid, incomplete, expired, or has already been used. Please complete identity verification again.',
+                ]);
+            }
+
+            $normalizedIdNumber = $identityNumberService->normalize(
+                $validated['id_number']
+            );
+
+            if (
+                strlen($normalizedIdNumber) < 4 ||
+                strlen($normalizedIdNumber) > 64
+            ) {
+                throw ValidationException::withMessages([
+                    'id_number' => 'Enter the ID number as shown on your government-issued ID.',
+                ]);
+            }
+
+            $idNumberFingerprint = $identityNumberService->fingerprint(
+                $idType,
+                $normalizedIdNumber
+            );
+
+            try {
+                $user = DB::transaction(function () use (
+                    $validated,
+                    $registrationTokenHash,
+                    $idType,
+                    $normalizedIdNumber,
+                    $idNumberFingerprint,
+                    $identityNumberService
+                ) {
+                    $verification = IdentityVerification::where(
+                        'registration_token_hash',
+                        $registrationTokenHash
+                    )
+                        ->lockForUpdate()
+                        ->first();
+
+                    if (
+                        !$verification ||
+                        $verification->id_type !== $idType ||
+                        $verification->status !== 'verified' ||
+                        $verification->ocr_status !== 'completed' ||
+                        $verification->id_completeness_status !== 'needs_review' ||
+                        $verification->face_match_status !== 'matched' ||
+                        !$verification->verified_at ||
+                        !$verification->expires_at ||
+                        $verification->expires_at->isPast()
+                    ) {
+                        throw ValidationException::withMessages([
+                            'registration_token' => 'Identity verification is invalid, incomplete, expired, or has already been used. Please complete identity verification again.',
+                        ]);
+                    }
+
+                    if (
+                        $identityNumberService->isAlreadyRegistered(
+                            $verification->id_type,
+                            $normalizedIdNumber,
+                            $verification->id
+                        )
+                    ) {
+                        throw ValidationException::withMessages([
+                            'id_number' => 'This ID number is already associated with a registered account. If you believe this is a mistake, contact the Lipa City Agriculture Office.',
+                        ]);
+                    }
+
+                    $fullName = trim(implode(' ', array_filter([
+                        $validated['first_name'],
+                        $validated['middle_name'] ?? null,
+                        $validated['last_name'],
+                    ])));
+
+                    $user = User::create([
+                        'name' => $fullName,
+                        'email' => $validated['email'],
+                        'password' => $validated['password'],
+                        'phone' => $validated['phone'] ?? null,
+                        'role' => User::ROLE_FARMER,
+                        'status' => 'active',
+                    ]);
+
+                    $farmer = Farmer::create([
+                        'user_id' => $user->id,
+                        'farmer_code' => 'FRM-' . strtoupper(Str::random(8)),
+                        'first_name' => $validated['first_name'],
+                        'middle_name' => $validated['middle_name'] ?? null,
+                        'last_name' => $validated['last_name'],
+                        'contact_number' => $validated['phone'] ?? null,
+                        'email' => $validated['email'],
+                        'barangay' => $validated['barangay'] ?? null,
+                        'birth_date' => $validated['birth_date'] ?? null,
+                        'sex' => $validated['sex'] ?? null,
+                        'address' => $validated['address'] ?? null,
+                        'rsbsa_number' => $validated['rsbsa_number'] ?? null,
+                        'registration_type' => 'registered',
+                        'status' => 'active',
+                    ]);
+
+                    // Store the reviewed identifier encrypted and consume the token atomically.
+                    $verification->update([
+                        'farmer_id' => $farmer->id,
+                        'verified_id_number' => $validated['id_number'],
+                        'verified_id_number_hmac' => $idNumberFingerprint,
+                        'registration_token_hash' => null,
+                    ]);
+
+                    return $user;
+                });
+            } catch (QueryException $exception) {
                 if (
-                    !$verification ||
-                    $verification->status !== 'verified' ||
-                    $verification->ocr_status !== 'completed' ||
-                    $verification->id_completeness_status !== 'needs_review' ||
-                    $verification->face_match_status !== 'matched' ||
-                    !$verification->verified_at ||
-                    !$verification->expires_at ||
-                    $verification->expires_at->isPast()
+                    $identityNumberService->isAlreadyRegistered(
+                        $idType,
+                        $normalizedIdNumber
+                    )
                 ) {
                     throw ValidationException::withMessages([
-                        'registration_token' => 'Identity verification is invalid, incomplete, expired, or has already been used. Please complete identity verification again.',
+                        'id_number' => 'This ID number is already associated with a registered account. If you believe this is a mistake, contact the Lipa City Agriculture Office.',
                     ]);
                 }
 
-                $fullName = trim(implode(' ', array_filter([
-                    $validated['first_name'],
-                    $validated['middle_name'] ?? null,
-                    $validated['last_name'],
-                ])));
-
-                $user = User::create([
-                    'name' => $fullName,
-                    'email' => $validated['email'],
-                    'password' => $validated['password'],
-                    'phone' => $validated['phone'] ?? null,
-                    'role' => User::ROLE_FARMER,
-                    'status' => 'active',
-                ]);
-
-                $farmer = Farmer::create([
-                    'user_id' => $user->id,
-                    'farmer_code' => 'FRM-' . strtoupper(Str::random(8)),
-                    'first_name' => $validated['first_name'],
-                    'middle_name' => $validated['middle_name'] ?? null,
-                    'last_name' => $validated['last_name'],
-                    'contact_number' => $validated['phone'] ?? null,
-                    'email' => $validated['email'],
-                    'barangay' => $validated['barangay'] ?? null,
-                    'birth_date' => $validated['birth_date'] ?? null,
-                    'sex' => $validated['sex'] ?? null,
-                    'address' => $validated['address'] ?? null,
-                    'rsbsa_number' => $validated['rsbsa_number'] ?? null,
-                    'registration_type' => 'registered',
-                    'status' => 'active',
-                ]);
-
-                // Consume the token so it cannot be reused.
-                // This update is part of the same transaction as account creation.
-                $verification->update([
-        'farmer_id' => $farmer->id,
-        'registration_token_hash' => null,
-    ]);
-
-                return $user;
-            });
+                throw $exception;
+            }
 
             // Reset failed verification attempts only after registration succeeds.
             app(IdentityVerificationAttemptService::class)

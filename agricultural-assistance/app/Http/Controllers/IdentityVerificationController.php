@@ -24,7 +24,7 @@ class IdentityVerificationController extends Controller
 
         if ($attemptStatus['locked']) {
             return response()->json([
-                'message' => 'Maximum verification attempts reached. Verification is temporarily locked for 5 minutes. Please contact the Lipa City Agriculture Office if you need assistance.',
+                'message' => __('identity-verification.attempts_locked_start'),
                 'status' => 'locked',
                 'locked' => true,
                 'failed_attempts' => $attemptStatus['failed_attempts'],
@@ -63,7 +63,7 @@ class IdentityVerificationController extends Controller
             $request->session()->forget('identity_verification_code');
 
             return response()->json([
-                'message' => 'Unable to securely store the submitted ID image.',
+                'message' => __('identity-verification.store_id_failed'),
                 'status' => 'failed',
             ], 500);
         }
@@ -131,8 +131,8 @@ class IdentityVerificationController extends Controller
 
                 return response()->json([
                     'message' => $attemptStatus['locked']
-                        ? 'Maximum verification attempts reached. Please contact the Agriculture Office or try again after 5 minutes.'
-                        : 'The submitted ID did not pass the initial checks. Please try again.',
+                        ? __('identity-verification.attempts_locked')
+                        : __('identity-verification.initial_id_check_failed'),
                     'status' => 'failed',
                     'locked' => $attemptStatus['locked'],
                     'failed_attempts' => $attemptStatus['failed_attempts'],
@@ -158,13 +158,13 @@ class IdentityVerificationController extends Controller
             $request->session()->forget('identity_verification_code');
 
             return response()->json([
-                'message' => 'Unable to process the submitted ID. Please try again.',
+                'message' => __('identity-verification.id_processing_failed'),
                 'status' => 'failed',
             ], 503);
         }
 
         return response()->json([
-            'message' => 'ID image received. Initial ID checks passed. Face verification is still required.',
+            'message' => __('identity-verification.id_received'),
             'verification_code' => $verification->verification_code,
             'status' => $verification->status,
             'ocr_status' => $verification->ocr_status,
@@ -184,7 +184,7 @@ class IdentityVerificationController extends Controller
 
         if ($attemptStatus['locked']) {
             return response()->json([
-                'message' => 'Maximum verification attempts reached. Please contact the Agriculture Office or try again after the 5-minute lockout.',
+                'message' => __('identity-verification.attempts_locked_compare'),
                 'status' => 'locked',
                 'locked' => true,
                 'failed_attempts' => $attemptStatus['failed_attempts'],
@@ -213,7 +213,7 @@ class IdentityVerificationController extends Controller
 
         if (!$verification) {
             return response()->json([
-                'message' => 'Identity verification record not found.',
+                'message' => __('identity-verification.record_not_found'),
             ], 404);
         }
 
@@ -227,7 +227,7 @@ class IdentityVerificationController extends Controller
             )
         ) {
             return response()->json([
-                'message' => 'This verification session does not belong to the current browser session.',
+                'message' => __('identity-verification.wrong_session'),
             ], 403);
         }
 
@@ -248,7 +248,7 @@ class IdentityVerificationController extends Controller
             $request->session()->forget('identity_verification_code');
 
             return response()->json([
-                'message' => 'This verification session has expired.',
+                'message' => __('identity-verification.session_expired'),
             ], 410);
         }
 
@@ -257,7 +257,7 @@ class IdentityVerificationController extends Controller
             $verification->id_completeness_status !== 'needs_review'
         ) {
             return response()->json([
-                'message' => 'The submitted ID must pass the initial OCR checks first.',
+                'message' => __('identity-verification.initial_ocr_required'),
             ], 422);
         }
 
@@ -266,7 +266,7 @@ class IdentityVerificationController extends Controller
             ! Storage::disk('local')->exists($verification->id_image_path)
         ) {
             return response()->json([
-                'message' => 'The stored ID image is unavailable.',
+                'message' => __('identity-verification.stored_id_unavailable'),
             ], 422);
         }
 
@@ -325,8 +325,8 @@ class IdentityVerificationController extends Controller
 
                 return response()->json([
                     'message' => $attemptStatus['locked']
-                        ? 'Maximum verification attempts reached. Please contact the Agriculture Office or try again after 5 minutes.'
-                        : 'The portrait comparison did not meet the configured threshold. Please try again.',
+                        ? __('identity-verification.attempts_locked')
+                        : __('identity-verification.comparison_threshold_failed'),
                     'face_match_status' => 'not_matched',
                     'status' => 'failed',
                     'locked' => $attemptStatus['locked'],
@@ -337,7 +337,8 @@ class IdentityVerificationController extends Controller
                             - $attemptStatus['failed_attempts']
                     ),
                     'remaining_seconds' => $attemptStatus['remaining_seconds'],
-                    'liveness_status' => $result['liveness_status'] ?? 'not_assessed',
+                    'liveness_status' => 'not_assessed',
+                    'liveness_assessed' => false,
                     'identity_verified' => false,
                 ], $attemptStatus['locked'] ? 429 : 422);
             }
@@ -367,11 +368,13 @@ class IdentityVerificationController extends Controller
             $request->session()->forget('identity_verification_code');
 
             return response()->json([
-                'message' => 'Automated ID readability, completeness, and face comparison checks passed. You may continue with registration.',
+                'message' => __('identity-verification.verification_success'),
                 'face_match_status' => $verification->face_match_status,
                 'status' => 'verified',
                 'manual_review_required' => false,
-                'liveness_status' => $result['liveness_status'] ?? 'not_assessed',
+                'liveness_status' => 'not_assessed',
+                'liveness_assessed' => false,
+                'identity_verified' => false,
                 'automated_checks_passed' => true,
                 'registration_token' => $registrationToken,
                 'extracted_information' => [
@@ -394,15 +397,15 @@ class IdentityVerificationController extends Controller
 
                 return response()->json([
                     'message' => is_string($detail)
-                        ? $detail
-                        : 'The ID portrait or final selfie did not pass face validation. Make sure each image contains only one clear face and try again.',
+                        ? $this->translateFaceServiceDetail($detail)
+                        : __('identity-verification.face_validation_failed'),
                 ], 422);
             }
 
             report($exception);
 
             return response()->json([
-                'message' => 'Unable to process the ID portrait or contact the face-recognition service.',
+                'message' => __('identity-verification.face_service_unavailable'),
             ], 503);
 
         } finally {
@@ -410,5 +413,42 @@ class IdentityVerificationController extends Controller
                 @unlink($portrait->getRealPath());
             }
         }
+    }
+
+    private function translateFaceServiceDetail(string $detail): string
+    {
+        $prefix = null;
+
+        foreach ([
+            'ID portrait: ' => __('identity-verification.id_portrait_prefix'),
+            'Final selfie: ' => __('identity-verification.final_selfie_prefix'),
+        ] as $englishPrefix => $localizedPrefix) {
+            if (str_starts_with($detail, $englishPrefix)) {
+                $prefix = $localizedPrefix;
+                $detail = substr($detail, strlen($englishPrefix));
+                break;
+            }
+        }
+
+        if (preg_match(
+            '/^The image resolution is too small\. Minimum dimensions are (\d+) x (\d+) pixels\.$/',
+            $detail,
+            $matches
+        )) {
+            $detail = __('identity-verification.image_resolution_small', [
+                'width' => $matches[1],
+                'height' => $matches[2],
+            ]);
+        } else {
+            $serviceDetails = __('identity-verification.service_details');
+            $detail = $serviceDetails[$detail] ?? $detail;
+        }
+
+        return $prefix
+            ? __('identity-verification.face_service_detail', [
+                'prefix' => $prefix,
+                'detail' => $detail,
+            ])
+            : $detail;
     }
 }

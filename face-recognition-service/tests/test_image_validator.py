@@ -93,6 +93,89 @@ class TestImageValidator(unittest.TestCase):
 
         self.assertEqual(validated_image.shape, image.shape)
 
+    def test_accepts_id_image_with_blur_score_between_10_and_20(self):
+        image = np.full((160, 160, 3), 128, dtype=np.uint8)
+        encoded, image_bytes = cv2.imencode(".png", image)
+
+        self.assertTrue(encoded)
+
+        laplacian = np.array(
+            [-np.sqrt(12.5), np.sqrt(12.5)],
+            dtype=np.float64
+        )
+
+        with patch(
+            "app.image_validator.cv2.Laplacian",
+            return_value=laplacian
+        ):
+            with self.assertRaisesRegex(
+                ImageValidationError,
+                "too blurry"
+            ):
+                validate_image_bytes(
+                    image_bytes.tobytes(),
+                    "image/png"
+                )
+
+            validated_image = validate_image_bytes(
+                image_bytes.tobytes(),
+                "image/png",
+                minimum_blur_score=10.0
+            )
+
+        self.assertEqual(validated_image.shape, image.shape)
+
+    def test_accepts_id_image_with_brightness_245_under_250_limit(self):
+        image = np.full((160, 160, 3), 245, dtype=np.uint8)
+        encoded, image_bytes = cv2.imencode(".png", image)
+
+        self.assertTrue(encoded)
+
+        with self.assertRaisesRegex(
+            ImageValidationError,
+            "overexposed"
+        ):
+            validate_image_bytes(
+                image_bytes.tobytes(),
+                "image/png",
+                check_blur=False,
+                maximum_brightness=240.0
+            )
+
+        validated_image = validate_image_bytes(
+            image_bytes.tobytes(),
+            "image/png",
+            check_blur=False,
+            maximum_brightness=250.0
+        )
+
+        self.assertEqual(validated_image.shape, image.shape)
+
+    def test_accepts_id_image_with_brightness_35_above_30_minimum(self):
+        image = np.full((160, 160, 3), 35, dtype=np.uint8)
+        encoded, image_bytes = cv2.imencode(".png", image)
+
+        self.assertTrue(encoded)
+
+        with self.assertRaisesRegex(
+            ImageValidationError,
+            "too dark"
+        ):
+            validate_image_bytes(
+                image_bytes.tobytes(),
+                "image/png",
+                check_blur=False
+            )
+
+        validated_image = validate_image_bytes(
+            image_bytes.tobytes(),
+            "image/png",
+            check_blur=False,
+            minimum_brightness=30.0
+        )
+
+        self.assertEqual(validated_image.shape, image.shape)
+
 
 if __name__ == "__main__":
     unittest.main()

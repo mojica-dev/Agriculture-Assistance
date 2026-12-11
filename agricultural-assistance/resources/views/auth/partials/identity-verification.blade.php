@@ -4,30 +4,31 @@
     data-upload-url="{{ route('identity-verifications.start') }}"
     data-comparison-url-template="{{ route('identity-verifications.face-match', ['verificationCode' => '__CODE__']) }}"
     data-csrf-token="{{ csrf_token() }}"
+    data-locale="{{ app()->getLocale() }}"
+    data-messages='@json(__('identity-verification.client'))'
 >
-    <h4 class="mb-3">Step 1: Verify Your Identity</h4>
+    <h4 class="mb-3">{{ __('identity-verification.step_1') }}</h4>
 
     <p class="text-muted">
-        Upload one of the supported government-issued IDs:
-        Philippine National ID, Driver's License, Passport, or UMID.
+        {{ __('identity-verification.upload_supported_ids') }}
     </p>
 
     <form id="id-upload-form" enctype="multipart/form-data">
         @csrf
 
         <div class="mb-3">
-            <label for="id_type" class="form-label">Government-issued ID</label>
+            <label for="id_type" class="form-label">{{ __('identity-verification.government_id') }}</label>
             <select name="id_type" id="id_type" class="form-select" required>
-                <option value="">Select ID type</option>
-                <option value="national_id">Philippine National ID</option>
-                <option value="drivers_license">Driver's License</option>
-                <option value="passport">Passport</option>
-                <option value="umid">UMID</option>
+                <option value="">{{ __('identity-verification.select_id_type') }}</option>
+                <option value="national_id">{{ __('identity-verification.philippine_national_id') }}</option>
+                <option value="drivers_license">{{ __('identity-verification.drivers_license') }}</option>
+                <option value="passport">{{ __('identity-verification.passport') }}</option>
+                <option value="umid">{{ __('identity-verification.umid') }}</option>
             </select>
         </div>
 
         <div class="mb-3">
-            <label for="id_image" class="form-label">Upload ID image</label>
+            <label for="id_image" class="form-label">{{ __('identity-verification.upload_id_image') }}</label>
             <input
                 type="file"
                 name="id_image"
@@ -37,12 +38,12 @@
                 required
             >
             <small class="text-muted">
-                JPEG or PNG, maximum 5 MB. Upload a clear image showing the entire ID.
+                {{ __('identity-verification.image_file_hint') }}
             </small>
         </div>
 
         <button type="submit" id="scan-id-button" class="btn btn-primary w-100">
-            Scan Government ID
+            {{ __('identity-verification.scan_id') }}
         </button>
     </form>
 
@@ -117,70 +118,70 @@
 
         <hr>
 
-        <h5>Step 2: Select Your ID Portrait</h5>
-        <p class="text-muted">
-            Drag over the portrait photograph on your uploaded ID. Select an area at least 80 x 80 pixels that contains only the ID holder's face.
-        </p>
+        <h5>
+            {{ __('identity-verification.step_2') }}
+        </h5>
+        <div class="alert alert-info py-2" role="note">
+            <strong>{{ __('identity-verification.required') }}:</strong>
+            {{ __('identity-verification.portrait_selection_required') }}
+        </div>
 
         <div class="border rounded p-2">
             <canvas
                 id="id-preview"
-                style="display:block;width:100%;max-height:420px;object-fit:contain;touch-action:none;"
+                style="display:block;width:auto;height:auto;max-width:100%;max-height:420px;object-fit:contain;touch-action:none;cursor:crosshair;margin:0 auto;"
             ></canvas>
         </div>
 
         <p id="crop-status" class="small text-muted mt-2" aria-live="polite">
-            No portrait area selected.
+            {{ __('identity-verification.crop_none') }}
         </p>
 
         <hr>
 
-        <h5>Step 3: Position Your Face</h5>
+        <h5>{{ __('identity-verification.step_3') }}</h5>
         <p class="text-muted">
-            The camera starts after the ID scan succeeds. Keep your entire face inside the oval and maintain even lighting.
-            The checks run locally in your browser; no video frames are uploaded during positioning.
-            You may select the ID portrait before or after taking the selfie; both are needed to compare.
+            {{ __('identity-verification.positioning_description') }}
         </p>
-
         <div class="face-camera-frame">
             <video id="face-video" autoplay playsinline muted></video>
-            <img id="face-image-preview" class="d-none" alt="Captured face photo preview">
+            <img id="face-image-preview" class="d-none" alt="{{ __('identity-verification.captured_face_alt') }}">
             <div id="face-guide" class="face-guide" aria-hidden="true"></div>
             <div id="camera-status" class="face-camera-status d-none" role="status" aria-live="polite"></div>
         </div>
 
         <ol id="face-capture-steps" class="mt-3">
-            <li data-pose="front">Look straight at the camera.</li>
-            <li data-pose="left">Look to your left.</li>
-            <li data-pose="right">Look to your right.</li>
-            <li data-pose="closer">Move slightly closer to the camera.</li>
-            <li data-pose="farther">Move slightly farther away.</li>
+            <li data-pose="front">{{ __('identity-verification.client.pose_front') }}</li>
+            <li data-pose="left">{{ __('identity-verification.client.pose_left') }}</li>
+            <li data-pose="right">{{ __('identity-verification.client.pose_right') }}</li>
+            <li data-pose="closer">{{ __('identity-verification.client.pose_closer') }}</li>
+            <li data-pose="farther">{{ __('identity-verification.client.pose_farther') }}</li>
         </ol>
 
         <p id="face-instruction" class="fw-semibold" aria-live="polite">
-            The camera will start after the ID scan succeeds.
+            {{ __('identity-verification.camera_after_scan') }}
         </p>
         <p id="face-capture-progress" class="small text-muted" aria-live="polite">
-            Waiting for the camera.
+            {{ __('identity-verification.camera_waiting') }}
         </p>
 
         <div class="d-grid gap-2 mt-2">
             <button type="button" id="start-camera" class="btn btn-outline-primary d-none">
-                Start Camera
+                {{ __('identity-verification.start_camera') }}
             </button>
             <button type="button" id="capture-face" class="btn btn-outline-success" disabled>
-                Take Final Selfie
+                {{ __('identity-verification.take_selfie') }}
             </button>
             <button type="button" id="retake-face" class="btn btn-outline-secondary d-none">
-                Retake Photo
+                {{ __('identity-verification.retake_photo') }}
             </button>
         </div>
 
         <button type="button" id="compare-face" class="btn btn-success w-100 mt-3 d-none" disabled>
-            Confirm Photo
+            {{ __('identity-verification.confirm_photo') }}
         </button>
         <p id="face-confirm-help" class="small text-muted mt-2 d-none">
-            Confirming submits this photo to compare with the selected ID portrait.
+            {{ __('identity-verification.confirm_help') }}
         </p>
 
         <canvas id="face-capture" class="d-none"></canvas>

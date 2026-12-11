@@ -34,7 +34,9 @@ async def read_and_validate_image(
     file: UploadFile,
     check_blur: bool = True,
     minimum_dimension: int = 160,
-    minimum_blur_score: float = 20.0
+    minimum_blur_score: float = 20.0,
+    minimum_brightness: float = 40.0,
+    maximum_brightness: float = 220.0
 ):
     image_bytes = await file.read(settings.max_image_size + 1)
 
@@ -44,7 +46,9 @@ async def read_and_validate_image(
             file.content_type or "",
             check_blur=check_blur,
             minimum_dimension=minimum_dimension,
-            minimum_blur_score=minimum_blur_score
+            minimum_blur_score=minimum_blur_score,
+            minimum_brightness=minimum_brightness,
+            maximum_brightness=maximum_brightness
         )
     except ImageValidationError as error:
         raise HTTPException(
@@ -70,7 +74,12 @@ async def scan_id(
 ):
     verify_api_key(x_api_key)
 
-    image = await read_and_validate_image(file)
+    image = await read_and_validate_image(
+        file,
+        minimum_blur_score=10.0,
+        minimum_brightness=30.0,
+        maximum_brightness=250.0
+    )
 
     try:
         result = extract_text(image)

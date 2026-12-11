@@ -1133,6 +1133,11 @@
                         <i class="bi bi-megaphone"></i>
                         <span class="sidebar-label">{{ __('messages.announcements') }}</span>
                     </a>
+                    <a href="{{ route('about') }}"
+                       class="sidebar-link {{ request()->routeIs('about') ? 'active' : '' }}">
+                        <i class="bi bi-info-circle"></i>
+                        <span class="sidebar-label">{{ app()->getLocale() === 'fil' ? 'Tungkol' : 'About' }}</span>
+                    </a>
 
                     <div class="sidebar-divider"></div>
                     <a href="{{ route('login') }}"

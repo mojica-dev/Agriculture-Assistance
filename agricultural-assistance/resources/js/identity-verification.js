@@ -10,12 +10,19 @@ import {
 const root = document.getElementById('identity-verification');
 
 if (root) {
+    const messages = JSON.parse(root.dataset.messages);
+    const text = (key, replacements = {}) =>
+        Object.entries(replacements).reduce(
+            (message, [name, value]) =>
+                message.replaceAll(`:${name}`, String(value)),
+            messages[key]
+        );
     const POSITIONING_STEPS = [
-        { pose: 'front', instruction: 'Look straight at the camera.' },
-        { pose: 'left', instruction: 'Look to your left.' },
-        { pose: 'right', instruction: 'Look to your right.' },
-        { pose: 'closer', instruction: 'Move slightly closer to the camera.' },
-        { pose: 'farther', instruction: 'Move slightly farther away.' }
+        { pose: 'front', instruction: text('pose_front') },
+        { pose: 'left', instruction: text('pose_left') },
+        { pose: 'right', instruction: text('pose_right') },
+        { pose: 'closer', instruction: text('pose_closer') },
+        { pose: 'farther', instruction: text('pose_farther') }
     ];
     const STEP_HOLD_MS = 900;
     const FRAME_INTERVAL_MS = 100;
@@ -105,20 +112,58 @@ if (root) {
     function formatVerificationResponse(data, fallback) {
         let message = data?.message || fallback;
 
+        if (
+            root.dataset.locale === 'fil' &&
+            message === 'The given data was invalid.'
+        ) {
+            message = text('validation_failed');
+        }
+
         if (data?.locked) {
             const seconds = Number(data.remaining_seconds || 0);
             const minutes = Math.ceil(seconds / 60);
-            message += ` Verification is temporarily locked. Please try again in approximately ${minutes} minute(s).`;
-            message += ' If you need assistance, contact the Lipa City Agriculture Office.';
+            message += text('locked_suffix', { minutes });
+            message += text('contact_support_suffix');
         } else if (data?.failed_attempts !== undefined) {
-            message += ` Failed attempts: ${data.failed_attempts}/5.`;
+            message += text('failed_attempts', {
+                failed: data.failed_attempts
+            });
 
             if (data?.remaining_attempts !== undefined) {
-                message += ` Remaining attempts: ${data.remaining_attempts}.`;
+                message += text('remaining_attempts', {
+                    remaining: data.remaining_attempts
+                });
             }
         }
 
         return message;
+    }
+
+    function runtimeErrorMessage(error, fallbackKey) {
+        if (root.dataset.locale === 'fil') {
+            const translatedErrors = {
+                NotAllowedError: text('camera_permission_denied'),
+                PermissionDeniedError: text('camera_permission_denied'),
+                NotFoundError: text('camera_not_found'),
+                NotReadableError: text('camera_in_use')
+            };
+            const translatedError = translatedErrors[error?.name];
+
+            if (translatedError) return translatedError;
+        }
+
+        return error?.message || text(fallbackKey);
+    }
+
+    function userFacingErrorMessage(error, fallbackKey) {
+        if (
+            root.dataset.locale === 'fil' &&
+            error?.name === 'TypeError'
+        ) {
+            return text('network_error');
+        }
+
+        return error?.message || text(fallbackKey);
     }
 
     async function readJson(response, fallback) {
@@ -195,15 +240,23 @@ if (root) {
 
     function pointerPosition(event) {
         const rect = preview.getBoundingClientRect();
+        const scale = Math.min(
+            rect.width / preview.width,
+            rect.height / preview.height
+        );
+        const renderedWidth = preview.width * scale;
+        const renderedHeight = preview.height * scale;
+        const offsetX = (rect.width - renderedWidth) / 2;
+        const offsetY = (rect.height - renderedHeight) / 2;
 
         return {
             x: Math.max(0, Math.min(
                 preview.width,
-                (event.clientX - rect.left) * preview.width / rect.width
+                (event.clientX - rect.left - offsetX) / scale
             )),
             y: Math.max(0, Math.min(
                 preview.height,
-                (event.clientY - rect.top) * preview.height / rect.height
+                (event.clientY - rect.top - offsetY) / scale
             ))
         };
     }
@@ -214,8 +267,8 @@ if (root) {
         compareButton.classList.toggle('d-none', !isPreview);
         confirmHelp.classList.toggle('d-none', !isPreview);
         confirmHelp.textContent = selection
-            ? 'Confirming submits this photo to compare with the selected ID portrait.'
-            : 'Select an ID portrait area at least 80 x 80 pixels above to enable Confirm Photo.';
+            ? text('confirm_help')
+            : text('select_portrait_to_enable');
         compareButton.disabled = !(
             verificationCode &&
             selection &&
@@ -262,15 +315,16 @@ if (root) {
         updateCompareButton();
 
         if (validationComplete) {
-            faceInstruction.textContent =
-                'All five positioning checks passed. You may take your final selfie.';
-            captureProgress.textContent =
-                'Positioning complete. The oval is green; capture is now enabled.';
+            faceInstruction.textContent = text('all_positioning_passed');
+            captureProgress.textContent = text('positioning_complete');
             return;
         }
 
-        faceInstruction.textContent =
-            `Step ${stepIndex + 1} of ${POSITIONING_STEPS.length}: ${step.instruction}`;
+        faceInstruction.textContent = text('positioning_step', {
+            current: stepIndex + 1,
+            total: POSITIONING_STEPS.length,
+            instruction: step.instruction
+        });
         captureProgress.textContent = message;
     }
 
@@ -299,13 +353,16 @@ if (root) {
 
         lastFrameAt = timestamp - FRAME_INTERVAL_MS;
         renderPositioningStatus(
-            `Step ${stepIndex} of ${POSITIONING_STEPS.length} is next. Hold each position steady.`
+            text('positioning_next', {
+                current: stepIndex + 1,
+                total: POSITIONING_STEPS.length
+            })
         );
     }
 
     function checkFaceFraming(face) {
         if (!face.fitsOval) {
-            return 'Fit your entire face inside the oval.';
+            return text('face_inside_oval');
         }
 
         if (
@@ -314,7 +371,7 @@ if (root) {
             face.minY < 0.025 ||
             face.maxY > 0.975
         ) {
-            return 'Ensure your entire face is visible inside the oval.';
+            return text('face_visible_inside_oval');
         }
 
         if (
@@ -324,7 +381,7 @@ if (root) {
             face.centerY < 0.30 ||
             face.centerY > 0.72
         ) {
-            return 'Center your entire face inside the oval.';
+            return text('center_face');
         }
 
         return null;
@@ -345,7 +402,7 @@ if (root) {
         const y2 = Math.min(analysisCanvas.height, Math.ceil(face.maxY * analysisCanvas.height));
 
         if (x2 <= x1 || y2 <= y1) {
-            return 'Keep your entire face visible inside the oval.';
+            return text('lighting_face_visible');
         }
 
         const pixels = analysisContext.getImageData(
@@ -367,11 +424,11 @@ if (root) {
         const average = luminance / pixelCount;
 
         if (average < 48) {
-            return 'Move to a brighter area so your face is evenly lit.';
+            return text('lighting_too_dark');
         }
 
         if (average > 238) {
-            return 'Reduce strong light or glare on your face.';
+            return text('lighting_too_bright');
         }
 
         return null;
@@ -437,7 +494,9 @@ if (root) {
         if (!matched) {
             stepStartedAt = null;
             renderPositioningStatus(
-                `Your face is visible and well lit. ${step.instruction}`
+                text('face_visible_well_lit', {
+                    instruction: step.instruction
+                })
             );
             return;
         }
@@ -460,8 +519,10 @@ if (root) {
         }
 
         renderPositioningStatus(isDistanceStep
-            ? 'Movement detected. Confirming briefly...'
-            : `Hold steady for ${(remaining / 1000).toFixed(1)} more seconds.`
+            ? text('movement_detected')
+            : text('hold_steady', {
+                seconds: (remaining / 1000).toFixed(1)
+            })
         );
     }
 
@@ -474,7 +535,7 @@ if (root) {
         cameraStatus.classList.add('d-none');
         startCameraButton.classList.add('d-none');
         animationFrame = requestAnimationFrame(analyzeFrame);
-        renderPositioningStatus('Keep your entire face visible and evenly lit.');
+        renderPositioningStatus(text('keep_face_visible_lit'));
     }
 
     function analyzeFrame(timestamp) {
@@ -507,8 +568,8 @@ if (root) {
                 resetFaceSizeFilter();
                 renderPositioningStatus(
                     result.faceLandmarks.length === 0
-                        ? 'No face detected. Look at the camera and move into the oval.'
-                        : 'More than one face detected. Make sure only you are visible.'
+                        ? text('no_face_detected')
+                        : text('multiple_faces_detected')
                 );
             } else {
                 const face = measureFace(result.faceLandmarks[0]);
@@ -517,7 +578,7 @@ if (root) {
                     stepStartedAt = null;
                     resetFaceSizeFilter();
                     renderPositioningStatus(
-                        'Unable to track your face. Look at the camera and try again.'
+                        text('unable_track_face')
                     );
                 } else {
                     onTrackedFace(face, timestamp);
@@ -529,22 +590,19 @@ if (root) {
 
             if (consecutiveTrackingErrors < MAX_TRACKING_ERRORS - 1) {
                 consecutiveTrackingErrors += 1;
-                captureProgress.textContent =
-                    'Face tracking had a temporary issue. Retrying automatically; keep your face in view.';
+                captureProgress.textContent = text('tracking_temporary_issue');
                 animationFrame = requestAnimationFrame(analyzeFrame);
                 return;
             }
 
             consecutiveTrackingErrors += 1;
             cameraState = CAMERA_STATES.LIVE_CAMERA_PREVIEW;
-            faceInstruction.textContent =
-                'Face tracking paused, but the live camera preview is still active.';
-            captureProgress.textContent =
-                'Select Retry Face Tracking to continue from this step.';
-            startCameraButton.textContent = 'Retry Face Tracking';
+            faceInstruction.textContent = text('tracking_paused');
+            captureProgress.textContent = text('tracking_retry_instruction');
+            startCameraButton.textContent = text('retry_face_tracking');
             startCameraButton.classList.remove('d-none');
             showCameraStatus(
-                'Face tracking paused. The camera is still on; select Retry Face Tracking.'
+                text('tracking_paused_status')
             );
             updateCaptureButton();
             return;
@@ -588,7 +646,9 @@ if (root) {
                     );
                 } catch (cpuError) {
                     throw new Error(
-                        `Could not load local face tracking. ${cpuError.message || gpuError.message}`
+                        text('tracking_load_failed', {
+                            detail: cpuError.message || gpuError.message
+                        })
                     );
                 }
             }
@@ -617,12 +677,12 @@ if (root) {
 
         cameraState = CAMERA_STATES.CAMERA_INITIALIZING;
         startCameraButton.disabled = true;
-        startCameraButton.textContent = 'Starting camera...';
-        faceInstruction.textContent = 'Starting the camera and loading local face tracking...';
+        startCameraButton.textContent = text('starting_camera');
+        faceInstruction.textContent = text('loading_camera_model');
 
         try {
             if (!navigator.mediaDevices?.getUserMedia) {
-                throw new Error('Camera access requires HTTPS or localhost.');
+                throw new Error(text('camera_requires_secure_context'));
             }
 
             cameraStream = await navigator.mediaDevices.getUserMedia({
@@ -638,7 +698,7 @@ if (root) {
             video.srcObject = cameraStream;
             video.classList.remove('d-none');
             selfiePreview.classList.add('d-none');
-            showCameraStatus('Starting camera and face tracking...');
+            showCameraStatus(text('starting_camera_tracking'));
 
             const activeStream = cameraStream;
             activeStream.getVideoTracks().forEach(track => {
@@ -647,10 +707,10 @@ if (root) {
 
                     stopCameraStream();
                     resetPositioning();
-                    startCameraButton.textContent = 'Restart Camera';
+                    startCameraButton.textContent = text('restart_camera');
                     startCameraButton.classList.remove('d-none');
                     showCameraStatus(
-                        'The camera feed ended. Restart the camera to continue.'
+                        text('camera_feed_ended')
                     );
                 }, { once: true });
             });
@@ -661,7 +721,7 @@ if (root) {
 
             startCameraButton.classList.add('d-none');
             startCameraButton.disabled = false;
-            startCameraButton.textContent = 'Start Camera';
+            startCameraButton.textContent = text('start_camera');
             faceResult.classList.add('d-none');
             beginFaceTracking();
         } catch (error) {
@@ -669,15 +729,13 @@ if (root) {
             stopCameraStream();
             startCameraButton.classList.remove('d-none');
             startCameraButton.disabled = false;
-            startCameraButton.textContent = 'Retry Camera';
-            showCameraStatus(
-                error.message || 'Unable to start the camera. Select Retry Camera.'
-            );
-            faceInstruction.textContent =
-                'Allow camera access and a network connection for the face-positioning model, then retry.';
+            startCameraButton.textContent = text('retry_camera');
+            const message = runtimeErrorMessage(error, 'camera_start_failed');
+            showCameraStatus(message);
+            faceInstruction.textContent = text('camera_permission_guidance');
             showMessage(
                 faceResult,
-                error.message || 'Unable to start face positioning.',
+                message || text('face_positioning_failed'),
                 false
             );
         }
@@ -709,9 +767,9 @@ if (root) {
         validationComplete = false;
         cameraState = null;
         faceGuide.classList.remove('is-complete');
-        captureButton.textContent = 'Take Final Selfie';
-        compareButton.textContent = 'Confirm Photo';
-        renderPositioningStatus('Waiting for the camera.');
+        captureButton.textContent = text('take_selfie');
+        compareButton.textContent = text('confirm_button');
+        renderPositioningStatus(text('camera_waiting'));
     }
 
     function clearCapturedImage() {
@@ -739,10 +797,12 @@ if (root) {
             selection.height < MIN_ID_PORTRAIT_PIXELS
         ) {
             selection = null;
-            cropStatus.textContent =
-                `Select an ID portrait area at least ${MIN_ID_PORTRAIT_PIXELS} x ${MIN_ID_PORTRAIT_PIXELS} pixels. If needed, upload a closer, higher-resolution ID image.`;
+            cropStatus.textContent = text('crop_too_small', {
+                width: MIN_ID_PORTRAIT_PIXELS,
+                height: MIN_ID_PORTRAIT_PIXELS
+            });
         } else {
-            cropStatus.textContent = 'Portrait area selected.';
+            cropStatus.textContent = text('crop_selected');
         }
 
         drawPreview();
@@ -789,13 +849,13 @@ if (root) {
 
         if (!['image/jpeg', 'image/png'].includes(file.type)) {
             idInput.value = '';
-            showMessage(ocrResult, 'Choose a JPEG or PNG image.', false);
+            showMessage(ocrResult, text('jpeg_png_required'), false);
             return;
         }
 
         if (file.size > 5 * 1024 * 1024) {
             idInput.value = '';
-            showMessage(ocrResult, 'The image must not exceed 5 MB.', false);
+            showMessage(ocrResult, text('image_over_5mb'), false);
         }
     });
 
@@ -811,7 +871,7 @@ if (root) {
         registrationForm.classList.add('d-none');
         registrationTokenInput.value = '';
         scanButton.disabled = true;
-        scanButton.textContent = 'Scanning ID...';
+        scanButton.textContent = text('scanning_id');
         ocrResult.classList.add('d-none');
         faceResult.classList.add('d-none');
         verificationCode = null;
@@ -828,11 +888,14 @@ if (root) {
                 },
                 body: new FormData(uploadForm)
             });
-            const data = await readJson(response, 'ID scanning returned an invalid response.');
+            const data = await readJson(
+                response,
+                text('invalid_id_scan_response')
+            );
 
             if (!response.ok) {
                 throw new Error(
-                    formatVerificationResponse(data, 'ID scanning failed.')
+                    formatVerificationResponse(data, text('id_scan_failed'))
                 );
             }
 
@@ -841,7 +904,7 @@ if (root) {
                 data.id_completeness_status !== 'needs_review'
             ) {
                 throw new Error(
-                    'The ID could not pass the initial OCR checks. Please submit a clearer image.'
+                    text('id_ocr_initial_check_failed')
                 );
             }
 
@@ -862,21 +925,29 @@ if (root) {
 
             selectedImage.onerror = () => {
                 URL.revokeObjectURL(imageUrl);
-                showMessage(ocrResult, 'Unable to display the uploaded ID.', false);
+                showMessage(
+                    ocrResult,
+                    text('uploaded_id_display_failed'),
+                    false
+                );
             };
             selectedImage.src = imageUrl;
 
             showMessage(
                 ocrResult,
-                'ID scanning completed. Select the portrait, then follow the live positioning instructions. Identity verification is not complete yet.',
+                text('id_scan_complete'),
                 true
             );
         } catch (error) {
-            showMessage(ocrResult, error.message, false);
+            showMessage(
+                ocrResult,
+                userFacingErrorMessage(error, 'id_scan_failed'),
+                false
+            );
             verificationCode = null;
         } finally {
             scanButton.disabled = false;
-            scanButton.textContent = 'Scan Government ID';
+            scanButton.textContent = text('id_scan_button');
         }
     });
 
@@ -894,12 +965,12 @@ if (root) {
         }
 
         if (!video.videoWidth || !video.videoHeight) {
-            showMessage(faceResult, 'The camera is not ready yet.', false);
+            showMessage(faceResult, text('camera_not_ready'), false);
             return;
         }
 
         captureButton.disabled = true;
-        captureButton.textContent = 'Capturing final selfie...';
+        captureButton.textContent = text('capturing_selfie');
         faceResult.classList.add('d-none');
 
         try {
@@ -920,7 +991,7 @@ if (root) {
                     if (blob) {
                         resolve(blob);
                     } else {
-                        reject(new Error('Unable to capture the final selfie.'));
+                        reject(new Error(text('selfie_capture_failed')));
                     }
                 }, 'image/jpeg', 0.92);
             });
@@ -933,11 +1004,11 @@ if (root) {
                         if (selfiePreview.naturalWidth && selfiePreview.naturalHeight) {
                             resolve();
                         } else {
-                            reject(new Error('The captured photo could not be displayed.'));
+                            reject(new Error(text('photo_display_failed')));
                         }
                     }, { once: true });
                     selfiePreview.addEventListener('error', () => {
-                        reject(new Error('The captured photo could not be displayed.'));
+                        reject(new Error(text('photo_display_failed')));
                     }, { once: true });
                     selfiePreview.src = previewUrl;
                 });
@@ -953,17 +1024,17 @@ if (root) {
             selfiePreview.classList.remove('d-none');
             video.classList.add('d-none');
             cameraState = CAMERA_STATES.IMAGE_PREVIEW;
-            faceInstruction.textContent = 'Face photo captured successfully!';
+            faceInstruction.textContent = text('face_captured');
             captureProgress.textContent = selection
-                ? 'Review your photo, then choose Confirm Photo or Retake Photo.'
-                : 'Select the ID portrait above, then confirm this photo to continue.';
-            captureButton.textContent = 'Final Selfie Captured';
+                ? text('review_or_retake')
+                : text('select_portrait_to_continue');
+            captureButton.textContent = text('selfie_captured');
             faceGuide.classList.add('d-none');
             updateCompareButton();
             updateCaptureButton();
             stopCameraStream();
         } catch (error) {
-            captureButton.textContent = 'Take Final Selfie';
+            captureButton.textContent = text('take_selfie');
             showMessage(faceResult, error.message, false);
             updateCaptureButton();
         }
@@ -973,7 +1044,7 @@ if (root) {
         if (
             cameraState !== CAMERA_STATES.IMAGE_PREVIEW ||
             !selfieBlob ||
-            !window.confirm('Retake the photo and repeat all five positioning steps?')
+            !window.confirm(text('retake_confirmation'))
         ) {
             return;
         }
@@ -997,9 +1068,8 @@ if (root) {
 
         cameraState = CAMERA_STATES.IMAGE_CONFIRMED;
         compareButton.disabled = true;
-        compareButton.textContent = 'Confirming photo...';
-        captureProgress.textContent =
-            'Confirming your photo and comparing it with the ID portrait. Please wait.';
+        compareButton.textContent = text('confirming_photo');
+        captureProgress.textContent = text('comparing_photo');
         faceResult.classList.add('d-none');
 
         const formData = new FormData();
@@ -1025,12 +1095,12 @@ if (root) {
             });
             const data = await readJson(
                 response,
-                'Face comparison returned an invalid response.'
+                text('invalid_comparison_response')
             );
 
             if (!response.ok) {
                 throw new Error(
-                    formatVerificationResponse(data, 'Face comparison failed.')
+                    formatVerificationResponse(data, text('comparison_failed'))
                 );
             }
 
@@ -1041,22 +1111,24 @@ if (root) {
                 data.registration_token.length !== 64
             ) {
                 throw new Error(
-                    'Automated verification did not return a valid registration token. Please try again.'
+                    text('invalid_registration_token')
                 );
             }
 
             registrationTokenInput.value = data.registration_token;
             const extracted = data.extracted_information || {};
             document.getElementById('ocr-review-name').textContent =
-                extracted.full_name || 'Not detected';
+                extracted.full_name || text('not_detected');
             document.getElementById('ocr-review-birth-date').textContent =
-                extracted.birth_date || 'Not detected';
+                extracted.birth_date || text('not_detected');
             document.getElementById('ocr-review-address').textContent =
-                extracted.address || 'Not detected';
+                extracted.address || text('not_detected');
             document.getElementById('ocr-review-id-number').textContent =
-                extracted.id_number || 'Not detected';
+                extracted.id_number || text('not_detected');
             document.getElementById('ocr-review-expiration').textContent =
-                extracted.expiration_date || 'Not detected';
+                extracted.expiration_date || text('not_detected');
+            document.getElementById('id_number').value =
+                extracted.id_number || '';
 
             const birthDateInput = document.getElementById('birth_date');
             const addressInput = document.getElementById('address');
@@ -1095,15 +1167,19 @@ if (root) {
             startCameraButton.classList.add('d-none');
         } catch (error) {
             cameraState = CAMERA_STATES.IMAGE_PREVIEW;
-            showMessage(faceResult, error.message, false);
+            showMessage(
+                faceResult,
+                userFacingErrorMessage(error, 'comparison_failed'),
+                false
+            );
             captureProgress.textContent =
-                'Verification could not continue. Review the message below, then retry or retake your photo.';
+                text('verification_continue_failed');
             faceResult.scrollIntoView({
                 behavior: 'smooth',
                 block: 'center'
             });
         } finally {
-            compareButton.textContent = 'Confirm Photo';
+            compareButton.textContent = text('confirm_button');
             updateCompareButton();
         }
     });

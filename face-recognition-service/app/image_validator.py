@@ -13,7 +13,9 @@ def validate_image_bytes(
     content_type: str,
     check_blur: bool = True,
     minimum_dimension: int = 160,
-    minimum_blur_score: float = 20.0
+    minimum_blur_score: float = 20.0,
+    minimum_brightness: float = 40.0,
+    maximum_brightness: float = 220.0
 ) -> np.ndarray:
     """
     Validate an uploaded image and return its decoded OpenCV image.
@@ -72,12 +74,12 @@ def validate_image_bytes(
     # Check average image brightness.
     brightness = float(np.mean(grayscale))
 
-    if brightness < 40:
+    if brightness < minimum_brightness:
         raise ImageValidationError(
             "The image is too dark. Please capture it in better lighting."
         )
 
-    if brightness > 220:
+    if brightness > maximum_brightness:
         raise ImageValidationError(
             "The image is overexposed. Please reduce the lighting and try again."
         )

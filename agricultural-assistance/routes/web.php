@@ -50,6 +50,11 @@ Route::get('/services', [AgriculturalServiceController::class, 'publicIndex'])
 Route::get('/announcements', [AnnouncementController::class, 'publicIndex'])
     ->name('announcements.public');
 
+// Public About Page
+Route::get('/about', function () {
+    return view('about');
+})->name('about');
+
 
 // Guest routes
 Route::middleware('guest')->group(function () {

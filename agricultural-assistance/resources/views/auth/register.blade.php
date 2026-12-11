@@ -48,30 +48,50 @@
                         value="{{ old('registration_token') }}"
                     >
                     <div class="alert alert-info mb-4" id="ocr-review-panel">
-                        <h5 class="mb-2">Review Information Extracted from Your ID</h5>
+                        <h5 class="mb-2">{{ __('identity-verification.review_ocr_title') }}</h5>
 
                         <p class="small mb-3">
-                            Compare these details with your government-issued ID.
-                            Use them as a reference when completing your registration.
-                            Correct any mistakes in the registration fields below.
+                            {{ __('identity-verification.review_ocr_description') }}
                         </p>
 
                         <dl class="row mb-0">
-                            <dt class="col-sm-4">Full Name</dt>
-                            <dd class="col-sm-8" id="ocr-review-name">Not available</dd>
+                            <dt class="col-sm-4">{{ __('identity-verification.full_name') }}</dt>
+                            <dd class="col-sm-8" id="ocr-review-name">{{ __('identity-verification.not_available') }}</dd>
 
-                            <dt class="col-sm-4">Date of Birth</dt>
-                            <dd class="col-sm-8" id="ocr-review-birth-date">Not available</dd>
+                            <dt class="col-sm-4">{{ __('identity-verification.date_of_birth') }}</dt>
+                            <dd class="col-sm-8" id="ocr-review-birth-date">{{ __('identity-verification.not_available') }}</dd>
 
-                            <dt class="col-sm-4">Address</dt>
-                            <dd class="col-sm-8" id="ocr-review-address">Not available</dd>
+                            <dt class="col-sm-4">{{ __('identity-verification.address') }}</dt>
+                            <dd class="col-sm-8" id="ocr-review-address">{{ __('identity-verification.not_available') }}</dd>
 
-                            <dt class="col-sm-4">ID Number</dt>
-                            <dd class="col-sm-8" id="ocr-review-id-number">Not available</dd>
+                            <dt class="col-sm-4">{{ __('identity-verification.id_number') }}</dt>
+                            <dd class="col-sm-8" id="ocr-review-id-number">{{ __('identity-verification.not_available') }}</dd>
 
-                            <dt class="col-sm-4">Expiration Date</dt>
-                            <dd class="col-sm-8" id="ocr-review-expiration">Not available</dd>
+                            <dt class="col-sm-4">{{ __('identity-verification.expiration_date') }}</dt>
+                            <dd class="col-sm-8" id="ocr-review-expiration">{{ __('identity-verification.not_available') }}</dd>
                         </dl>
+
+                        <div class="mt-3">
+                            <label for="id_number" class="form-label">
+                                {{ __('identity-verification.confirm_id_number') }}
+                            </label>
+                            <input
+                                type="text"
+                                name="id_number"
+                                id="id_number"
+                                class="form-control @error('id_number') is-invalid @enderror"
+                                value="{{ old('id_number') }}"
+                                maxlength="100"
+                                autocomplete="off"
+                                required
+                            >
+                            <small class="form-text text-muted">
+                                {{ __('identity-verification.correct_ocr_id_number') }}
+                            </small>
+                            @error('id_number')
+                                <div class="invalid-feedback">{{ $message }}</div>
+                            @enderror
+                        </div>
                     </div>
 
                     <div class="form-check mb-4">
@@ -84,9 +104,9 @@
                             required
                         >
                         <label class="form-check-label" for="confirm-ocr-information">
-                            I have reviewed the information extracted from my ID and confirmed
-                            that it is accurate. I understand that I can correct my registration
-                            details if necessary.
+                            I have reviewed the information extracted from my ID, corrected any
+                            mistakes in my registration details, and confirmed that the ID number
+                            above matches my government-issued ID.
                         </label>
                     </div>
 
